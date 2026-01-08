@@ -1,0 +1,317 @@
+
+use bevy::prelude::*;
+
+use bevy::window::WindowMode;
+
+fn main() {
+    App::new()
+        .add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "Calendar 2000".into(),
+                mode: WindowMode::BorderlessFullscreen(MonitorSelection::Current),
+                ..default()
+            }),
+            ..default()
+        }))
+        .add_plugins(MeshPickingPlugin)
+        .insert_resource(ClearColor(Color::srgb(0.0, 0.5, 0.5))) // Teal desktop
+        .add_systems(Startup, setup)
+        .add_systems(Update, exit_on_esc)
+        .run();
+}
+
+// Windows 2000 colors
+mod win2k {
+    use bevy::prelude::*;
+    
+    pub const GRAY: Color = Color::srgb(0.75, 0.75, 0.75);
+    pub const LIGHT: Color = Color::srgb(0.87, 0.87, 0.87);
+    pub const DARK: Color = Color::srgb(0.5, 0.5, 0.5);
+    pub const DARKER: Color = Color::srgb(0.25, 0.25, 0.25);
+    pub const WHITE: Color = Color::srgb(1.0, 1.0, 1.0);
+    pub const TITLE_BLUE: Color = Color::srgb(0.0, 0.0, 0.5);
+    pub const CELL_BG: Color = Color::srgb(1.0, 1.0, 1.0);
+    pub const CELL_HOVER: Color = Color::srgb(0.85, 0.85, 1.0);
+    pub const CELL_SELECTED: Color = Color::srgb(0.0, 0.0, 0.5);
+    pub const HEADER_BLUE: Color = Color::srgb(0.6, 0.6, 0.8);
+}
+
+#[derive(Component)]
+struct CalendarCell {
+    day: u32,
+}
+
+#[derive(Component)]
+struct Selected;
+
+#[derive(Resource)]
+struct CellMaterials {
+    normal: Handle<ColorMaterial>,
+    hover: Handle<ColorMaterial>,
+    selected: Handle<ColorMaterial>,
+}
+
+fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+    windows: Query<&Window>,
+) {
+    commands.spawn(Camera2d);
+
+    let window = windows.single().unwrap();
+    let screen_w = window.width();
+    let screen_h = window.height();
+
+    // Scale to fill screen
+    let scale = (screen_h / 500.0).min(screen_w / 600.0) * 0.85;
+    
+    let window_w = 520.0 * scale;
+    let window_h = 420.0 * scale;
+    let window_x = 0.0;
+    let window_y = 0.0;
+
+    // === WINDOW FRAME WITH BEVEL ===
+    spawn_rect(&mut commands, &mut meshes, &mut materials,
+        window_x, window_y, window_w + 4.0 * scale, window_h + 4.0 * scale, 0.0, win2k::LIGHT);
+    spawn_rect(&mut commands, &mut meshes, &mut materials,
+        window_x + 2.0 * scale, window_y - 2.0 * scale, window_w + 2.0 * scale, window_h + 2.0 * scale, 0.1, win2k::DARKER);
+    spawn_rect(&mut commands, &mut meshes, &mut materials,
+        window_x, window_y, window_w, window_h, 0.2, win2k::GRAY);
+
+    // === TITLE BAR ===
+    let title_h = 28.0 * scale;
+    let title_y = window_y + window_h / 2.0 - title_h / 2.0 - 4.0 * scale;
+    spawn_rect(&mut commands, &mut meshes, &mut materials,
+        window_x, title_y, window_w - 8.0 * scale, title_h, 0.3, win2k::TITLE_BLUE);
+
+    commands.spawn((
+        Text2d::new("Calendar 2000"),
+        TextFont {
+            font_size: 18.0 * scale,
+            ..default()
+        },
+        TextColor(win2k::WHITE),
+        Transform::from_xyz(window_x - window_w * 0.3, title_y, 0.5),
+    ));
+
+    // === WINDOW BUTTONS ===
+    let btn_size = 18.0 * scale;
+    let btn_y = title_y;
+    let btn_start_x = window_x + window_w / 2.0 - 80.0 * scale;
+
+    for i in 0..3 {
+        let btn_x = btn_start_x + (i as f32 * 22.0 * scale);
+        spawn_rect(&mut commands, &mut meshes, &mut materials,
+            btn_x, btn_y, btn_size, btn_size, 0.31, win2k::LIGHT);
+        spawn_rect(&mut commands, &mut meshes, &mut materials,
+            btn_x + 1.0 * scale, btn_y - 1.0 * scale, btn_size - 1.0 * scale, btn_size - 1.0 * scale, 0.32, win2k::DARK);
+        spawn_rect(&mut commands, &mut meshes, &mut materials,
+            btn_x, btn_y, btn_size - 2.0 * scale, btn_size - 2.0 * scale, 0.33, win2k::GRAY);
+    }
+
+    // === MENU BAR ===
+    let menu_y = title_y - 22.0 * scale;
+    let menus = ["File", "Edit", "View", "Help"];
+    let mut menu_x = window_x - window_w / 2.0 + 40.0 * scale;
+    
+    for menu in menus {
+        commands.spawn((
+            Text2d::new(menu),
+            TextFont {
+                font_size: 14.0 * scale,
+                ..default()
+            },
+            TextColor(Color::BLACK),
+            Transform::from_xyz(menu_x, menu_y, 0.5),
+        ));
+        menu_x += 50.0 * scale;
+    }
+
+    // === MONTH HEADER BAR ===
+    let header_y = title_y - 55.0 * scale;
+    spawn_rect(&mut commands, &mut meshes, &mut materials,
+        window_x, header_y, window_w - 20.0 * scale, 28.0 * scale, 0.3, win2k::HEADER_BLUE);
+
+    commands.spawn((
+        Text2d::new("April - 2014"),
+        TextFont {
+            font_size: 18.0 * scale,
+            ..default()
+        },
+        TextColor(Color::BLACK),
+        Transform::from_xyz(window_x, header_y, 0.5),
+    ));
+
+    // === DAY HEADERS ===
+    let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    let cell_w = 66.0 * scale;
+    let cell_h = 48.0 * scale;
+    let grid_start_x = window_x - (cell_w * 3.0);
+    let grid_start_y = header_y - 40.0 * scale;
+
+    for (i, day) in days.iter().enumerate() {
+        let x = grid_start_x + (i as f32 * cell_w);
+        commands.spawn((
+            Text2d::new(*day),
+            TextFont {
+                font_size: 15.0 * scale,
+                ..default()
+            },
+            TextColor(Color::BLACK),
+            Transform::from_xyz(x, grid_start_y, 0.5),
+        ));
+    }
+
+    // === CALENDAR GRID ===
+    let grid_w = cell_w * 7.0 + 6.0 * scale;
+    let grid_h = cell_h * 5.0 + 6.0 * scale;
+    let grid_center_y = grid_start_y - cell_h * 2.5 - 20.0 * scale;
+    
+    // Sunken border
+    spawn_rect(&mut commands, &mut meshes, &mut materials,
+        window_x - 1.0 * scale, grid_center_y + 1.0 * scale, grid_w, grid_h, 0.25, win2k::DARK);
+    spawn_rect(&mut commands, &mut meshes, &mut materials,
+        window_x + 1.0 * scale, grid_center_y - 1.0 * scale, grid_w - 2.0 * scale, grid_h - 2.0 * scale, 0.26, win2k::LIGHT);
+    spawn_rect(&mut commands, &mut meshes, &mut materials,
+        window_x, grid_center_y, grid_w - 4.0 * scale, grid_h - 4.0 * scale, 0.27, win2k::CELL_BG);
+
+    // Store materials for hover system
+    let cell_bg_material = materials.add(win2k::CELL_BG);
+    let cell_hover_material = materials.add(win2k::CELL_HOVER);
+    let cell_selected_material = materials.add(win2k::CELL_SELECTED);
+    let grid_line_material = materials.add(win2k::GRAY);
+
+    commands.insert_resource(CellMaterials {
+        normal: cell_bg_material.clone(),
+        hover: cell_hover_material.clone(),
+        selected: cell_selected_material.clone(),
+    });
+
+    // Grid cells
+    let start_day = 2; // April 2014 starts on Tuesday
+    let days_in_month = 30;
+
+    for row in 0..5 {
+        for col in 0..7 {
+            let cell_x = grid_start_x + (col as f32 * cell_w);
+            let cell_y = grid_start_y - ((row + 1) as f32 * cell_h) - 12.0 * scale;
+            
+            let day_index = row * 7 + col;
+            let is_valid_day = day_index >= start_day && day_index < start_day + days_in_month;
+            
+            if is_valid_day {
+                let day_num = (day_index - start_day + 1) as u32;
+                
+                // Clickable cell background with observers
+                let cell_mesh = meshes.add(Rectangle::new(cell_w - 2.0 * scale, cell_h - 2.0 * scale));
+                
+                let normal_mat = cell_bg_material.clone();
+                let hover_mat = cell_hover_material.clone();
+                let selected_mat = cell_selected_material.clone();
+                
+                commands.spawn((
+                    CalendarCell { day: day_num },
+                    Mesh2d(cell_mesh),
+                    MeshMaterial2d(cell_bg_material.clone()),
+                    Transform::from_xyz(cell_x, cell_y, 0.28),
+                ))
+                .observe(move |_trigger: Trigger<Pointer<Over>>, 
+                              mut query: Query<(&mut MeshMaterial2d<ColorMaterial>, Option<&Selected>)>,
+                              trigger_entity: Query<Entity>| {
+                    if let Ok((mut material, selected)) = query.get_mut(_trigger.target()) {
+                        if selected.is_none() {
+                            material.0 = hover_mat.clone();
+                        }
+                    }
+                })
+                .observe({
+                    let normal_mat = normal_mat.clone();
+                    move |_trigger: Trigger<Pointer<Out>>, 
+                          mut query: Query<(&mut MeshMaterial2d<ColorMaterial>, Option<&Selected>)>| {
+                        if let Ok((mut material, selected)) = query.get_mut(_trigger.target()) {
+                            if selected.is_none() {
+                                material.0 = normal_mat.clone();
+                            }
+                        }
+                    }
+                })
+                .observe({
+                    let selected_mat = selected_mat.clone();
+                    let normal_mat = normal_mat.clone();
+                    move |_trigger: Trigger<Pointer<Click>>, 
+                          mut commands: Commands,
+                          mut query: Query<(Entity, &CalendarCell, &mut MeshMaterial2d<ColorMaterial>, Option<&Selected>)>| {
+                        let clicked_entity = _trigger.target();
+                        
+                        // Get the day number for logging
+                        if let Ok((_, cell, _, _)) = query.get(clicked_entity) {
+                            println!("Selected day: {}", cell.day);
+                        }
+                        
+                        // Update all cells
+                        for (entity, _, mut material, selected) in &mut query {
+                            if entity == clicked_entity {
+                                material.0 = selected_mat.clone();
+                                commands.entity(entity).insert(Selected);
+                            } else if selected.is_some() {
+                                material.0 = normal_mat.clone();
+                                commands.entity(entity).remove::<Selected>();
+                            }
+                        }
+                    }
+                });
+
+                // Day number
+                commands.spawn((
+                    Text2d::new(format!("{}", day_num)),
+                    TextFont {
+                        font_size: 15.0 * scale,
+                        ..default()
+                    },
+                    TextColor(Color::BLACK),
+                    Transform::from_xyz(cell_x - cell_w * 0.32, cell_y + cell_h * 0.28, 0.5),
+                ));
+            }
+
+            // Grid lines
+            let line_mesh_v = meshes.add(Rectangle::new(1.0 * scale, cell_h));
+            let line_mesh_h = meshes.add(Rectangle::new(cell_w, 1.0 * scale));
+            
+            commands.spawn((
+                Mesh2d(line_mesh_v),
+                MeshMaterial2d(grid_line_material.clone()),
+                Transform::from_xyz(cell_x + cell_w / 2.0, cell_y, 0.29),
+            ));
+            commands.spawn((
+                Mesh2d(line_mesh_h),
+                MeshMaterial2d(grid_line_material.clone()),
+                Transform::from_xyz(cell_x, cell_y - cell_h / 2.0, 0.29),
+            ));
+        }
+    }
+}
+
+fn exit_on_esc(keyboard: Res<ButtonInput<KeyCode>>, mut exit: EventWriter<AppExit>) {
+    if keyboard.just_pressed(KeyCode::Escape) {
+        exit.write(AppExit::Success);
+    }
+}
+
+fn spawn_rect(
+    commands: &mut Commands,
+    meshes: &mut ResMut<Assets<Mesh>>,
+    materials: &mut ResMut<Assets<ColorMaterial>>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    z: f32,
+    color: Color,
+) {
+    commands.spawn((
+        Mesh2d(meshes.add(Rectangle::new(w, h))),
+        MeshMaterial2d(materials.add(color)),
+        Transform::from_xyz(x, y, z),
+    ));
+}
